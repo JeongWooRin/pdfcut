@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="브라우저에서 안전하게 PDF 페이지를 분할하는 도구">
+  <title>PDF 페이지 분할기</title>
+  <style>
+    :root { --ink:#14213d; --muted:#64748b; --line:#dbe4f0; --paper:#fff; --bg:#f4f7fb; --brand:#2563eb; --brand-dark:#1d4ed8; --danger:#b91c1c; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-width:320px; color:var(--ink); background:linear-gradient(145deg,#edf5ff 0%,var(--bg) 46%,#f8fafc 100%); font-family:system-ui,-apple-system,"Segoe UI","Noto Sans KR",sans-serif; }
+    main { width:min(780px,calc(100% - 32px)); margin:0 auto; padding:56px 0 64px; }
+    header { margin-bottom:28px; }
+    h1 { margin:0 0 10px; font-size:clamp(2rem,5vw,3rem); letter-spacing:-.055em; }
+    header p { margin:0; color:var(--muted); font-size:1.05rem; line-height:1.65; }
+    .card { background:rgba(255,255,255,.92); border:1px solid rgba(219,228,240,.9); border-radius:20px; box-shadow:0 18px 45px rgba(30,64,175,.08); overflow:hidden; }
+    .section { padding:26px; border-bottom:1px solid var(--line); }
+    .section:last-child { border:0; }
+    h2 { margin:0 0 16px; font-size:1.15rem; }
+    .dropzone { display:block; padding:36px 20px; border:2px dashed #9db6df; border-radius:14px; text-align:center; cursor:pointer; background:#f8fbff; transition:.18s ease; }
+    .dropzone:hover,.dropzone.drag { background:#edf5ff; border-color:var(--brand); }
+    .dropzone strong { display:block; font-size:1.07rem; margin-bottom:7px; }
+    .dropzone span { color:var(--muted); font-size:.92rem; }
+    input[type=file] { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+    .file-info { display:none; align-items:center; justify-content:space-between; gap:16px; padding:14px 16px; border-radius:12px; background:#eff6ff; }
+    .file-info.visible { display:flex; }
+    .file-name { min-width:0; font-weight:700; overflow-wrap:anywhere; }
+    .meta { color:var(--muted); font-size:.86rem; white-space:nowrap; }
+    .ranges { display:grid; gap:12px; }
+    .range-row { display:grid; grid-template-columns:1fr 1fr auto; gap:10px; align-items:end; }
+    label { display:grid; gap:6px; color:#475569; font-size:.88rem; font-weight:650; }
+    input[type=number] { width:100%; padding:11px 12px; color:var(--ink); background:#fff; border:1px solid #b9c7d9; border-radius:9px; font:inherit; }
+    input[type=number]:focus { outline:3px solid #bfdbfe; border-color:var(--brand); }
+    button { border:0; border-radius:9px; padding:11px 15px; font:inherit; font-weight:750; cursor:pointer; transition:.18s ease; }
+    button:disabled { opacity:.48; cursor:not-allowed; }
+    .secondary { color:var(--brand-dark); background:#e8f0ff; }
+    .secondary:hover:not(:disabled) { background:#dceaff; }
+    .remove { padding:10px; color:var(--danger); background:#fff1f2; }
+    .action-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:16px; }
+    .primary { color:white; background:var(--brand); }
+    .primary:hover:not(:disabled) { background:var(--brand-dark); transform:translateY(-1px); }
+    .hint { margin:0; color:var(--muted); font-size:.9rem; line-height:1.55; }
+    #status { display:none; margin:18px 0 0; padding:12px 14px; border-radius:10px; line-height:1.5; font-size:.94rem; }
+    #status.show { display:block; } #status.error { color:#991b1b; background:#fef2f2; } #status.success { color:#166534; background:#f0fdf4; } #status.info { color:#1e40af; background:#eff6ff; }
+    .privacy { margin:22px 4px 0; color:var(--muted); text-align:center; font-size:.86rem; line-height:1.6; }
+    @media (max-width:540px) { main { width:min(100% - 22px,780px); padding-top:32px; } .section { padding:20px; } .range-row { grid-template-columns:1fr 1fr; } .remove { grid-column:span 2; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>PDF 페이지 분할기</h1><p>원하는 페이지 범위만 새 PDF로 나눠 저장하세요. 모든 작업은 이 브라우저 안에서 처리됩니다.</p></header>
+    <div class="card">
+      <section class="section">
+        <h2>1. PDF 업로드</h2>
+        <label class="dropzone" id="dropzone" for="fileInput"><strong>PDF 파일을 선택하거나 여기로 끌어오세요</strong><span>파일은 서버로 전송되지 않습니다.</span></label>
+        <input id="fileInput" type="file" accept="application/pdf,.pdf">
+        <div class="file-info" id="fileInfo"><span class="file-name" id="fileName"></span><span class="meta" id="fileMeta"></span></div>
+      </section>
+      <section class="section">
+        <h2>2. 분할할 범위 지정</h2>
+        <div class="ranges" id="ranges"></div>
+        <div class="action-row"><button class="secondary" id="addRange" type="button" disabled>범위 추가</button><p class="hint">예: 1–3, 4–6처럼 범위를 추가하면 각각 별도 파일로 저장됩니다.</p></div>
+      </section>
+      <section class="section">
+        <h2>3. 분할 및 다운로드</h2>
+        <button class="primary" id="splitButton" type="button" disabled>PDF 분할하여 다운로드</button>
+        <div id="status" role="status" aria-live="polite"></div>
+      </section>
+    </div>
+    <p class="privacy">PDF 내용은 업로드되지 않으며, 창을 닫으면 브라우저의 처리 데이터도 사라집니다.</p>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script>
+    (() => {
+      const { PDFDocument } = PDFLib;
+      const fileInput = document.querySelector('#fileInput'), dropzone = document.querySelector('#dropzone');
+      const ranges = document.querySelector('#ranges'), addRange = document.querySelector('#addRange');
+      const splitButton = document.querySelector('#splitButton'), status = document.querySelector('#status');
+      let sourceBytes = null, pageCount = 0, baseName = 'split';
+      const setStatus = (message, type = 'info') => { status.textContent = message; status.className = `show ${type}`; };
+      const clearStatus = () => { status.className = ''; status.textContent = ''; };
+      const addRangeRow = (start = 1, end = pageCount || 1) => {
+        const row = document.createElement('div'); row.className = 'range-row';
+        row.innerHTML = `<label>시작 페이지<input class="start" type="number" min="1" value="${start}" inputmode="numeric"></label><label>끝 페이지<input class="end" type="number" min="1" value="${end}" inputmode="numeric"></label><button class="remove" type="button" aria-label="범위 삭제">삭제</button>`;
+        row.querySelector('.remove').addEventListener('click', () => { if (ranges.children.length > 1) row.remove(); else setStatus('최소 하나의 범위가 필요합니다.', 'error'); });
+        ranges.append(row);
+      };
+      const resetRanges = () => { ranges.innerHTML = ''; addRangeRow(); };
+      const loadFile = async file => {
+        clearStatus();
+        if (!file || (!file.type.includes('pdf') && !file.name.toLowerCase().endsWith('.pdf'))) return setStatus('PDF 파일만 선택할 수 있습니다.', 'error');
+        try {
+          sourceBytes = await file.arrayBuffer();
+          const pdf = await PDFDocument.load(sourceBytes, { ignoreEncryption: false });
+          pageCount = pdf.getPageCount();
+          if (!pageCount) throw new Error('페이지가 없습니다.');
+          baseName = file.name.replace(/\.pdf$/i, '') || 'split';
+          document.querySelector('#fileName').textContent = file.name;
+          document.querySelector('#fileMeta').textContent = `${pageCount}페이지 · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
+          document.querySelector('#fileInfo').classList.add('visible');
+          addRange.disabled = splitButton.disabled = false; resetRanges();
+          setStatus(`PDF ${pageCount}페이지를 불러왔습니다.`, 'success');
+        } catch (error) {
+          sourceBytes = null; pageCount = 0; addRange.disabled = splitButton.disabled = true;
+          setStatus('파일을 읽지 못했습니다. 암호화되었거나 손상된 PDF인지 확인해 주세요.', 'error');
+        }
+      };
+      fileInput.addEventListener('change', event => loadFile(event.target.files[0]));
+      ['dragenter','dragover'].forEach(name => dropzone.addEventListener(name, e => { e.preventDefault(); dropzone.classList.add('drag'); }));
+      ['dragleave','drop'].forEach(name => dropzone.addEventListener(name, e => { e.preventDefault(); dropzone.classList.remove('drag'); }));
+      dropzone.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+      addRange.addEventListener('click', () => addRangeRow(1, pageCount));
+      const download = (bytes, name) => { const url = URL.createObjectURL(new Blob([bytes], { type:'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+      splitButton.addEventListener('click', async () => {
+        clearStatus();
+        if (!sourceBytes || !pageCount) return setStatus('먼저 PDF를 업로드해 주세요.', 'error');
+        const selections = [...ranges.querySelectorAll('.range-row')].map(row => ({ start:Number(row.querySelector('.start').value), end:Number(row.querySelector('.end').value) }));
+        for (const {start, end} of selections) if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > pageCount) return setStatus(`범위를 확인해 주세요. 페이지는 1부터 ${pageCount}까지 지정할 수 있습니다.`, 'error');
+        splitButton.disabled = true; splitButton.textContent = '분할 중…';
+        try {
+          const source = await PDFDocument.load(sourceBytes);
+          for (let i = 0; i < selections.length; i++) { const {start,end} = selections[i]; const result = await PDFDocument.create(); const pages = await result.copyPages(source, Array.from({length:end-start+1}, (_,n) => start - 1 + n)); pages.forEach(page => result.addPage(page)); download(await result.save(), `${baseName}_${start}-${end}.pdf`); }
+          setStatus(`${selections.length}개 파일의 다운로드를 시작했습니다. 브라우저가 여러 다운로드를 허용하도록 선택해 주세요.`, 'success');
+        } catch (error) { setStatus('분할 중 오류가 발생했습니다. 다른 PDF 파일로 다시 시도해 주세요.', 'error'); }
+        finally { splitButton.disabled = false; splitButton.textContent = 'PDF 분할하여 다운로드'; }
+      });
+    })();
+  </script>
+</body>
+</html>
